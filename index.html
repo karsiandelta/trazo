@@ -75,6 +75,11 @@
   .empty{color:var(--muted);font-size:14px;margin:0}
   .head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
   .head h2{margin:0}
+  .photo{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  .photo img{width:84px;height:84px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
+  label.btn{display:inline-flex;align-items:center}
+  .vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;clip:rect(0 0 0 0)}
+  [hidden]{display:none !important}
   .link{background:none;border:0;color:var(--muted);font:inherit;font-size:13px;cursor:pointer;text-decoration:underline;padding:4px}
 </style>
 </head>
@@ -100,6 +105,19 @@
   <section>
     <h2>Qué quieres dibujar</h2>
     <textarea id="prompt" placeholder="Ej.: una chica con chaqueta roja sentada en la azotea de una ciudad al atardecer, mirando las estrellas"></textarea>
+
+    <div class="group">
+      <div class="label">Foto de referencia (opcional)</div>
+      <div class="photo">
+        <img id="photoPrev" alt="Foto elegida" hidden>
+        <div class="row">
+          <label class="btn" for="photo" id="photoPick">Elegir foto</label>
+          <button class="btn" id="photoDel" type="button" hidden>Quitar</button>
+        </div>
+        <input type="file" id="photo" accept="image/*" class="vh">
+      </div>
+      <p class="hint">Sube una foto y se redibuja en el estilo elegido. Con foto, el texto es opcional: úsalo para pedir cambios (fondo, ropa, expresión…).</p>
+    </div>
 
     <div class="group">
       <div class="label">Estilo</div>
@@ -168,6 +186,7 @@
     {id:'libre',   name:'Libre',        s:''}
   ];
   var RATIOS = [
+    {id:'auto', name:'Como la foto'},
     {id:'1:1', name:'Cuadrado'}, {id:'9:16', name:'Vertical 9:16'}, {id:'4:5', name:'Retrato 4:5'},
     {id:'16:9', name:'Horizontal 16:9'}, {id:'4:3', name:'Clásico 4:3'}
   ];
@@ -210,7 +229,71 @@
   }
 
   function currentModel(){ return MODELS.filter(function(m){return m.id===state.model;})[0] || MODELS[0]; }
-  function unitPrice(){ var m=currentModel(); return m.price * (!m.flux && state.reso==='4K'?2:1); }
+  var photoBlob = null, photoUrl = null;
+  function unitPrice(){
+    var m=currentModel();
+    if(m.flux) return photoBlob ? 0.045 : m.price; // con foto, FLUX cobra también por la imagen de entrada
+    return m.price * (state.reso==='4K'?2:1);
+  }
+
+  function shrinkPhoto(file){
+    return new Promise(function(res, rej){
+      var src = URL.createObjectURL(file), img = new Image();
+      img.onload = function(){
+        var max=1600, w=img.naturalWidth, h=img.naturalHeight, k=Math.min(1, max/Math.max(w,h));
+        var c=document.createElement('canvas');
+        c.width=Math.max(1,Math.round(w*k)); c.height=Math.max(1,Math.round(h*k));
+        c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+        URL.revokeObjectURL(src);
+        c.toBlob(function(b){ b ? res(b) : rej(new Error('No se pudo leer la foto.')); }, 'image/jpeg', 0.9);
+      };
+      img.onerror = function(){ URL.revokeObjectURL(src); rej(new Error('No se pudo abrir esa imagen. Prueba con JPG o PNG.')); };
+      img.src = src;
+    });
+  }
+  // Sube la foto al almacenamiento de fal para obtener un enlace; si falla, la envía incrustada
+  async function hostPhoto(){
+    if(photoUrl) return photoUrl;
+    try{
+      var mod = await import('https://cdn.jsdelivr.net/npm/@fal-ai/client/+esm');
+      mod.fal.config({credentials: apiKey});
+      photoUrl = await mod.fal.storage.upload(new File([photoBlob], 'foto.jpg', {type:'image/jpeg'}));
+      return photoUrl;
+    }catch(e){
+      return await new Promise(function(res, rej){
+        var r = new FileReader();
+        r.onload = function(){ res(r.result); };
+        r.onerror = function(){ rej(new Error('No se pudo preparar la foto.')); };
+        r.readAsDataURL(photoBlob);
+      });
+    }
+  }
+  function setPhoto(blob){
+    var prev = $('photoPrev');
+    if(prev.src && prev.src.indexOf('blob:')===0) URL.revokeObjectURL(prev.src);
+    photoBlob = blob; photoUrl = null;
+    if(blob){
+      prev.src = URL.createObjectURL(blob); prev.hidden = false;
+      state.ratio = 'auto';
+    }else{
+      prev.removeAttribute('src'); prev.hidden = true; $('photo').value = '';
+      if(state.ratio==='auto') state.ratio = '1:1';
+    }
+    $('photoDel').hidden = !blob;
+    $('photoPick').textContent = blob ? 'Cambiar foto' : 'Elegir foto';
+    $('prompt').placeholder = blob
+      ? 'Opcional: qué cambiar (ej.: fondo de ciudad de noche, sonriendo)'
+      : 'Ej.: una chica con chaqueta roja sentada en la azotea de una ciudad al atardecer, mirando las estrellas';
+    store.set('trazo_opts', state);
+    chips('ratios', RATIOS, 'ratio'); updateCost();
+  }
+  function buildEditPrompt(text){
+    var st = STYLES.filter(function(s){return s.id===state.style;})[0];
+    var p = 'Redraw this photo as an illustration. Keep the same person, facial features, hairstyle, pose, clothing and overall composition';
+    if(text) p += '. Requested changes: ' + text.trim().replace(/[.\s]+$/,'');
+    if(st && st.s) p += '. Style: ' + st.s;
+    return p + '.';
+  }
   function updateCost(){
     $('resoGroup').hidden = !!currentModel().flux;
     $('cost').textContent = money(unitPrice()*state.count);
@@ -250,22 +333,34 @@
   async function generate(){
     var text = $('prompt').value.trim();
     if(!apiKey){ setStatus('Primero guarda tu clave de fal.ai.','err'); $('keyBox').open=true; return; }
-    if(text.length<3){ setStatus('Escribe qué quieres dibujar.','err'); return; }
+    var hasPhoto = !!photoBlob;
+    if(!hasPhoto && text.length<3){ setStatus('Escribe qué quieres dibujar o elige una foto.','err'); return; }
+    if(hasPhoto && !text && state.style==='libre'){ setStatus('Con el estilo Libre, escribe qué quieres hacer con la foto.','err'); return; }
 
     var model = currentModel();
+    var endpoint = model.id + (hasPhoto ? '/edit' : '');
+    var price = unitPrice();
     var headers = {'Authorization':'Key '+apiKey, 'Content-Type':'application/json'};
-    var full = buildPrompt(text), inputs = [];
-    if(model.flux){
-      // FLUX devuelve una imagen por petición: una petición por variante
-      for(var i=0;i<state.count;i++){
-        inputs.push({prompt:full, image_size:FLUX_SIZES[state.ratio]||'square_hd', output_format:'png'});
+    var ratio = (state.ratio==='auto' && !hasPhoto) ? '1:1' : state.ratio;
+    function buildInputs(imgUrl){
+      var full = hasPhoto ? buildEditPrompt(text) : buildPrompt(text), list = [], one;
+      if(model.flux){
+        // FLUX devuelve una imagen por petición: una petición por variante
+        for(var i=0;i<state.count;i++){
+          one = {prompt:full, image_size: ratio==='auto' ? 'auto' : (FLUX_SIZES[ratio]||'square_hd'), output_format:'png'};
+          if(imgUrl) one.image_urls = [imgUrl];
+          list.push(one);
+        }
+      }else{
+        one = {prompt:full, num_images:state.count, aspect_ratio:ratio, resolution:state.reso, output_format:'png'};
+        if(imgUrl) one.image_urls = [imgUrl];
+        list.push(one);
       }
-    }else{
-      inputs.push({prompt:full, num_images:state.count, aspect_ratio:state.ratio, resolution:state.reso, output_format:'png'});
+      return list;
     }
     var t0 = Date.now();
     async function runOne(input){
-      var job = await call('https://queue.fal.run/'+model.id, {method:'POST', headers:headers, body:JSON.stringify(input)});
+      var job = await call('https://queue.fal.run/'+endpoint, {method:'POST', headers:headers, body:JSON.stringify(input)});
       var statusUrl = job.status_url, resultUrl = job.response_url;
       if(!statusUrl || !resultUrl) throw new Error('Respuesta inesperada del servicio.');
       var done=false;
@@ -281,9 +376,12 @@
       return (out && out.images) || [];
     }
     var btn=$('go'); btn.disabled=true; btn.textContent='Generando…';
-    setStatus('Enviando la petición…');
+    setStatus(hasPhoto ? 'Subiendo la foto…' : 'Enviando la petición…');
     try{
-      var settled = await Promise.allSettled(inputs.map(runOne));
+      var imgUrl = hasPhoto ? await hostPhoto() : null;
+      if(hasPhoto) setStatus('Enviando la petición…');
+      t0 = Date.now();
+      var settled = await Promise.allSettled(buildInputs(imgUrl).map(runOne));
       var imgs = [], firstErr = null;
       settled.forEach(function(r){
         if(r.status==='fulfilled') imgs = imgs.concat(r.value);
@@ -291,10 +389,11 @@
       });
       if(!imgs.length) throw (firstErr || new Error('El modelo no devolvió ninguna imagen. Prueba a cambiar la descripción.'));
 
-      spent += unitPrice()*imgs.length; store.set('trazo_spent',spent); updateSpent();
+      spent += price*imgs.length; store.set('trazo_spent',spent); updateSpent();
       var styleName = (STYLES.filter(function(s){return s.id===state.style;})[0]||{}).name||'';
-      var items = imgs.map(function(im){
-        return {url:im.url, prompt:text, style:styleName, model:model.name, ts:Date.now()};
+      var label = text || ('Foto en estilo '+styleName);
+      var items = imgs.map(function(im, n){
+        return {url:im.url, prompt:label, reuse:text, style:styleName, model:model.name, ts:Date.now()+n};
       });
       showResult(items);
       gallery = items.concat(gallery).slice(0,60); store.set('trazo_gallery',gallery); renderGallery();
@@ -335,7 +434,7 @@
     row.appendChild(d);
     if(withReuse){
       var u = el('button','btn','Reusar texto'); u.type='button';
-      u.addEventListener('click', function(){ $('prompt').value=item.prompt; $('prompt').focus(); window.scrollTo({top:0,behavior:'smooth'}); });
+      u.addEventListener('click', function(){ $('prompt').value=(item.reuse!=null?item.reuse:item.prompt); $('prompt').focus(); window.scrollTo({top:0,behavior:'smooth'}); });
       row.appendChild(u);
     }
     c.appendChild(row); f.appendChild(c);
@@ -372,6 +471,14 @@
     if(confirm('¿Poner el contador de gasto a cero?')){ spent=0; store.set('trazo_spent',0); updateSpent(); }
   });
   $('go').addEventListener('click', generate);
+  $('photo').addEventListener('change', function(){
+    var f = this.files && this.files[0];
+    if(!f) return;
+    shrinkPhoto(f).then(function(b){ setPhoto(b); setStatus(''); })
+      .catch(function(e){ setPhoto(null); setStatus(e.message,'err'); });
+  });
+  $('photoDel').addEventListener('click', function(){ setPhoto(null); });
+  if(state.ratio==='auto') state.ratio='1:1';
 
   chips('styles', STYLES, 'style');
   chips('ratios', RATIOS, 'ratio');
