@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#15121c">
+<meta name="referrer" content="no-referrer">
+<title>Trazo · Generador de ilustraciones</title>
+<style>
+  :root{
+    --bg:#15121c; --panel:#1f1b29; --panel2:#282335; --line:#3a3349;
+    --text:#f3eefb; --muted:#a79fb8; --accent:#ff6b4a; --accent2:#ffd166;
+    --ok:#6fdc9a; --err:#ff8a8a; --radius:14px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    background:var(--bg); color:var(--text);
+    font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:860px;margin:0 auto;padding:20px 16px 64px}
+  header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:18px}
+  h1{font-size:30px;margin:0;letter-spacing:-.5px;font-weight:800}
+  h1 span{color:var(--accent)}
+  .spent{font-size:13px;color:var(--muted);text-align:right}
+  .spent b{color:var(--accent2);font-variant-numeric:tabular-nums}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:14px}
+  h2,summary{font-size:13px;text-transform:uppercase;letter-spacing:1.2px;color:var(--muted);margin:0 0 10px;font-weight:700}
+  summary{cursor:pointer;margin:0;list-style:none;display:flex;justify-content:space-between;align-items:center}
+  summary::-webkit-details-marker{display:none}
+  details[open] summary{margin-bottom:12px}
+  .dot{font-size:12px;text-transform:none;letter-spacing:0;font-weight:600}
+  .dot.on{color:var(--ok)} .dot.off{color:var(--err)}
+  textarea,input[type=password],input[type=text]{
+    width:100%;background:var(--panel2);color:var(--text);border:1px solid var(--line);
+    border-radius:10px;padding:12px;font:inherit;
+  }
+  textarea{min-height:110px;resize:vertical}
+  textarea:focus,input:focus,button:focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
+  .row{display:flex;gap:8px;flex-wrap:wrap}
+  .chip{
+    background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:999px;
+    padding:9px 14px;font:inherit;font-size:14px;cursor:pointer;min-height:40px;
+  }
+  .chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#1a0d08;font-weight:700}
+  .chip small{display:block;font-size:11px;opacity:.8;font-weight:400}
+  .chip.box{border-radius:12px;text-align:left;flex:1 1 200px}
+  .group{margin-top:14px}
+  .group:first-of-type{margin-top:0}
+  .label{font-size:13px;color:var(--muted);margin-bottom:6px}
+  .btn{
+    background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:10px;
+    padding:10px 14px;font:inherit;cursor:pointer;min-height:42px;
+  }
+  .go{
+    width:100%;background:var(--accent);color:#1a0d08;border:0;border-radius:12px;
+    padding:15px;font:inherit;font-size:17px;font-weight:800;cursor:pointer;margin-top:16px;
+  }
+  .go:disabled{opacity:.55;cursor:progress}
+  .cost{font-size:13px;color:var(--muted);text-align:center;margin-top:8px}
+  .cost b{color:var(--accent2)}
+  #status{margin-top:12px;font-size:14px;min-height:21px;text-align:center}
+  #status.err{color:var(--err)} #status.ok{color:var(--ok)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
+  .grid.big{grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+  figure{margin:0;background:var(--panel2);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  figure img{display:block;width:100%;height:auto;background:#0e0c13;min-height:80px}
+  figcaption{padding:8px 10px;font-size:12px;color:var(--muted)}
+  figcaption p{margin:0 0 8px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  figcaption .row{gap:6px}
+  figcaption .btn{padding:6px 10px;min-height:34px;font-size:12px}
+  .hint{font-size:13px;color:var(--muted);margin:8px 0 0}
+  a{color:var(--accent2)}
+  .empty{color:var(--muted);font-size:14px;margin:0}
+  .head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+  .head h2{margin:0}
+  .link{background:none;border:0;color:var(--muted);font:inherit;font-size:13px;cursor:pointer;text-decoration:underline;padding:4px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Trazo<span>.</span></h1>
+    <div class="spent">Gasto aprox.<br><b id="spent">0,00 $</b></div>
+  </header>
+
+  <details class="card" id="keyBox">
+    <summary>Clave de fal.ai <span class="dot off" id="keyDot">sin clave</span></summary>
+    <input type="password" id="key" placeholder="Pega aquí tu clave" autocomplete="off" spellcheck="false">
+    <div class="row" style="margin-top:10px">
+      <button class="btn" id="saveKey">Guardar</button>
+      <button class="btn" id="delKey">Borrar</button>
+    </div>
+    <p class="hint">Se guarda solo en este navegador. La consigues en
+      <a href="https://fal.ai/dashboard/keys" target="_blank" rel="noopener">fal.ai → Keys</a>,
+      después de cargar saldo en tu cuenta.</p>
+  </details>
+
+  <section>
+    <h2>Qué quieres dibujar</h2>
+    <textarea id="prompt" placeholder="Ej.: una chica con chaqueta roja sentada en la azotea de una ciudad al atardecer, mirando las estrellas"></textarea>
+
+    <div class="group">
+      <div class="label">Estilo</div>
+      <div class="row" id="styles"></div>
+    </div>
+    <div class="group">
+      <div class="label">Formato</div>
+      <div class="row" id="ratios"></div>
+    </div>
+    <div class="group">
+      <div class="label">Modelo</div>
+      <div class="row" id="models"></div>
+    </div>
+    <div class="group" id="resoGroup">
+      <div class="label">Resolución</div>
+      <div class="row" id="resos"></div>
+    </div>
+    <div class="group">
+      <div class="label">Variantes</div>
+      <div class="row" id="counts"></div>
+    </div>
+
+    <button class="go" id="go">Generar</button>
+    <div class="cost">Esta tanda: <b id="cost">0,15 $</b> aprox.</div>
+    <div id="status" role="status" aria-live="polite"></div>
+  </section>
+
+  <section id="resultBox" hidden>
+    <h2>Resultado</h2>
+    <div class="grid big" id="result"></div>
+  </section>
+
+  <section>
+    <div class="head">
+      <h2>Galería</h2>
+      <button class="link" id="clearGallery">Vaciar</button>
+    </div>
+    <div class="grid" id="gallery"></div>
+    <p class="empty" id="galleryEmpty">Aquí aparecerán tus imágenes.</p>
+    <p class="hint">Descarga las que quieras conservar: los enlaces pueden caducar.</p>
+  </section>
+</div>
+
+<script>
+(function(){
+  'use strict';
+
+  var MODELS = [
+    {id:'fal-ai/nano-banana-pro', name:'Nano Banana Pro', tag:'Máxima calidad · 0,15 $', price:0.15},
+    {id:'fal-ai/nano-banana-2',   name:'Nano Banana 2',   tag:'Alta calidad, más rápido · 0,08 $', price:0.08},
+    {id:'fal-ai/flux-2-pro',      name:'FLUX.2 Pro',      tag:'Calidad media-alta · 0,03 $', price:0.03, flux:true}
+  ];
+  var FLUX_SIZES = {
+    '1:1':'square_hd', '9:16':'portrait_16_9', '16:9':'landscape_16_9', '4:3':'landscape_4_3',
+    '4:5':{width:896,height:1120}
+  };
+  var STYLES = [
+    {id:'anime',   name:'Anime',        s:'anime illustration, clean confident line art, cel shading, vibrant colors, expressive eyes, detailed background, high quality key visual'},
+    {id:'cine',    name:'Anime de cine', s:'cinematic anime film still, painterly detailed background, soft volumetric light, atmospheric depth, feature-film animation quality'},
+    {id:'cartoon', name:'Cartoon',      s:'western cartoon style, bold outlines, flat bright colors, exaggerated expressive shapes, playful character design'},
+    {id:'chibi',   name:'Chibi',        s:'chibi style, super-deformed proportions, big head and small body, cute, simple soft shading, clean outline'},
+    {id:'manga',   name:'Manga B/N',    s:'black and white manga illustration, ink line art, screentone shading, dynamic composition'},
+    {id:'comic',   name:'Cómic',        s:'comic book illustration, strong inking, halftone dots, dramatic lighting, saturated colors'},
+    {id:'3d',      name:'Animación 3D', s:'3D animated film style, stylized characters, soft global illumination, smooth materials, appealing shapes'},
+    {id:'acuarela',name:'Acuarela',     s:'storybook watercolor illustration, soft washes, textured paper, warm gentle palette'},
+    {id:'libre',   name:'Libre',        s:''}
+  ];
+  var RATIOS = [
+    {id:'1:1', name:'Cuadrado'}, {id:'9:16', name:'Vertical 9:16'}, {id:'4:5', name:'Retrato 4:5'},
+    {id:'16:9', name:'Horizontal 16:9'}, {id:'4:3', name:'Clásico 4:3'}
+  ];
+  var RESOS = [{id:'1K',name:'1K'},{id:'2K',name:'2K'},{id:'4K',name:'4K (doble precio)'}];
+  var COUNTS = [{id:1,name:'1'},{id:2,name:'2'},{id:3,name:'3'},{id:4,name:'4'}];
+
+  var store = {
+    get:function(k,d){ try{ var v=localStorage.getItem(k); return v===null?d:JSON.parse(v);}catch(e){return d;} },
+    set:function(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} },
+    del:function(k){ try{ localStorage.removeItem(k); }catch(e){} }
+  };
+
+  var state = store.get('trazo_opts', {});
+  state.style = state.style || 'anime';
+  state.ratio = state.ratio || '1:1';
+  state.model = state.model || MODELS[0].id;
+  state.reso  = state.reso  || '1K';
+  state.count = state.count || 1;
+  var apiKey = store.get('trazo_key','');
+  var spent = store.get('trazo_spent',0);
+  var gallery = store.get('trazo_gallery',[]);
+
+  function $(id){ return document.getElementById(id); }
+  function money(n){ return n.toFixed(2).replace('.',',')+' $'; }
+  function el(tag, cls, text){ var e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; }
+
+  function chips(boxId, items, key, box){
+    var host=$(boxId); host.textContent='';
+    items.forEach(function(it){
+      var b=el('button','chip'+(box?' box':''), it.name);
+      b.type='button';
+      if(it.tag){ b.appendChild(el('small',null,it.tag)); }
+      b.setAttribute('aria-pressed', String(state[key]===it.id));
+      b.addEventListener('click', function(){
+        state[key]=it.id; store.set('trazo_opts',state);
+        chips(boxId, items, key, box); updateCost();
+      });
+      host.appendChild(b);
+    });
+  }
+
+  function currentModel(){ return MODELS.filter(function(m){return m.id===state.model;})[0] || MODELS[0]; }
+  function unitPrice(){ var m=currentModel(); return m.price * (!m.flux && state.reso==='4K'?2:1); }
+  function updateCost(){
+    $('resoGroup').hidden = !!currentModel().flux;
+    $('cost').textContent = money(unitPrice()*state.count);
+  }
+  function updateSpent(){ $('spent').textContent = money(spent); }
+  function updateKeyUi(){
+    var d=$('keyDot');
+    d.textContent = apiKey ? 'guardada' : 'sin clave';
+    d.className = 'dot '+(apiKey?'on':'off');
+    if(!apiKey) $('keyBox').open = true;
+  }
+  function setStatus(msg, cls){ var s=$('status'); s.textContent=msg||''; s.className=cls||''; }
+
+  function buildPrompt(text){
+    var st = STYLES.filter(function(s){return s.id===state.style;})[0];
+    return st && st.s ? text.trim().replace(/[.\s]+$/,'') + '. Style: ' + st.s + '.' : text.trim();
+  }
+
+  function errText(status, body){
+    if(status===401) return 'La clave no es válida. Revísala en el panel de arriba.';
+    if(status===403) return 'Acceso denegado: comprueba que tu cuenta tiene saldo y la clave tiene permisos.';
+    if(status===429) return 'Demasiadas peticiones seguidas. Espera un momento y prueba otra vez.';
+    var d = body && (body.detail || body.error || body.message);
+    if(Array.isArray(d)) d = d.map(function(x){return x.msg||JSON.stringify(x);}).join(' · ');
+    if(d && typeof d==='object') d = JSON.stringify(d);
+    return 'Error '+status+(d?': '+d:'');
+  }
+
+  async function call(url, opts){
+    var r = await fetch(url, opts);
+    var body=null; try{ body = await r.json(); }catch(e){}
+    if(!r.ok){ throw new Error(errText(r.status, body)); }
+    return body;
+  }
+  function wait(ms){ return new Promise(function(res){ setTimeout(res,ms); }); }
+
+  async function generate(){
+    var text = $('prompt').value.trim();
+    if(!apiKey){ setStatus('Primero guarda tu clave de fal.ai.','err'); $('keyBox').open=true; return; }
+    if(text.length<3){ setStatus('Escribe qué quieres dibujar.','err'); return; }
+
+    var model = currentModel();
+    var headers = {'Authorization':'Key '+apiKey, 'Content-Type':'application/json'};
+    var full = buildPrompt(text), inputs = [];
+    if(model.flux){
+      // FLUX devuelve una imagen por petición: una petición por variante
+      for(var i=0;i<state.count;i++){
+        inputs.push({prompt:full, image_size:FLUX_SIZES[state.ratio]||'square_hd', output_format:'png'});
+      }
+    }else{
+      inputs.push({prompt:full, num_images:state.count, aspect_ratio:state.ratio, resolution:state.reso, output_format:'png'});
+    }
+    var t0 = Date.now();
+    async function runOne(input){
+      var job = await call('https://queue.fal.run/'+model.id, {method:'POST', headers:headers, body:JSON.stringify(input)});
+      var statusUrl = job.status_url, resultUrl = job.response_url;
+      if(!statusUrl || !resultUrl) throw new Error('Respuesta inesperada del servicio.');
+      var done=false;
+      while(Date.now()-t0 < 5*60*1000){
+        await wait(1500);
+        var st = await call(statusUrl, {headers:headers});
+        if(st.status==='COMPLETED'){ done=true; break; }
+        var secs = Math.round((Date.now()-t0)/1000);
+        setStatus((st.status==='IN_QUEUE'?'En cola':'Dibujando')+'… '+secs+' s');
+      }
+      if(!done) throw new Error('Ha tardado demasiado. Prueba de nuevo.');
+      var out = await call(resultUrl, {headers:headers});
+      return (out && out.images) || [];
+    }
+    var btn=$('go'); btn.disabled=true; btn.textContent='Generando…';
+    setStatus('Enviando la petición…');
+    try{
+      var settled = await Promise.allSettled(inputs.map(runOne));
+      var imgs = [], firstErr = null;
+      settled.forEach(function(r){
+        if(r.status==='fulfilled') imgs = imgs.concat(r.value);
+        else if(!firstErr) firstErr = r.reason;
+      });
+      if(!imgs.length) throw (firstErr || new Error('El modelo no devolvió ninguna imagen. Prueba a cambiar la descripción.'));
+
+      spent += unitPrice()*imgs.length; store.set('trazo_spent',spent); updateSpent();
+      var styleName = (STYLES.filter(function(s){return s.id===state.style;})[0]||{}).name||'';
+      var items = imgs.map(function(im){
+        return {url:im.url, prompt:text, style:styleName, model:model.name, ts:Date.now()};
+      });
+      showResult(items);
+      gallery = items.concat(gallery).slice(0,60); store.set('trazo_gallery',gallery); renderGallery();
+      setStatus('Listo.','ok');
+    }catch(e){
+      var m = (e && e.message) || String(e);
+      if(/Failed to fetch|NetworkError|Load failed/i.test(m)) m='No se pudo conectar con fal.ai. Comprueba tu conexión.';
+      setStatus(m,'err');
+    }finally{
+      btn.disabled=false; btn.textContent='Generar';
+    }
+  }
+
+  async function download(item){
+    var name = 'trazo-'+item.ts+'.png';
+    try{
+      var r = await fetch(item.url); if(!r.ok) throw new Error();
+      var blob = await r.blob();
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function(){ URL.revokeObjectURL(a.href); }, 4000);
+    }catch(e){
+      window.open(item.url,'_blank','noopener');
+    }
+  }
+
+  function card(item, withReuse){
+    var f = el('figure');
+    var img = el('img'); img.src=item.url; img.alt=item.prompt; img.loading='lazy';
+    img.addEventListener('error', function(){ img.alt='Enlace caducado'; img.style.minHeight='120px'; });
+    f.appendChild(img);
+    var c = el('figcaption');
+    c.appendChild(el('p',null,item.prompt));
+    var row = el('div','row');
+    var d = el('button','btn','Descargar'); d.type='button';
+    d.addEventListener('click', function(){ download(item); });
+    row.appendChild(d);
+    if(withReuse){
+      var u = el('button','btn','Reusar texto'); u.type='button';
+      u.addEventListener('click', function(){ $('prompt').value=item.prompt; $('prompt').focus(); window.scrollTo({top:0,behavior:'smooth'}); });
+      row.appendChild(u);
+    }
+    c.appendChild(row); f.appendChild(c);
+    return f;
+  }
+  function showResult(items){
+    var host=$('result'); host.textContent='';
+    items.forEach(function(it){ host.appendChild(card(it,false)); });
+    $('resultBox').hidden=false;
+    $('resultBox').scrollIntoView({behavior:'smooth',block:'start'});
+  }
+  function renderGallery(){
+    var host=$('gallery'); host.textContent='';
+    gallery.forEach(function(it){ host.appendChild(card(it,true)); });
+    $('galleryEmpty').hidden = gallery.length>0;
+    $('clearGallery').hidden = gallery.length===0;
+  }
+
+  $('saveKey').addEventListener('click', function(){
+    var v=$('key').value.trim();
+    if(!v){ setStatus('Pega la clave antes de guardar.','err'); return; }
+    apiKey=v; store.set('trazo_key',v); $('key').value=''; updateKeyUi(); $('keyBox').open=false;
+    setStatus('Clave guardada.','ok');
+  });
+  $('delKey').addEventListener('click', function(){
+    apiKey=''; store.del('trazo_key'); $('key').value=''; updateKeyUi(); setStatus('Clave borrada.');
+  });
+  $('clearGallery').addEventListener('click', function(){
+    if(confirm('¿Vaciar la galería? Las imágenes no descargadas se perderán.')){
+      gallery=[]; store.set('trazo_gallery',gallery); renderGallery();
+    }
+  });
+  $('spent').addEventListener('dblclick', function(){
+    if(confirm('¿Poner el contador de gasto a cero?')){ spent=0; store.set('trazo_spent',0); updateSpent(); }
+  });
+  $('go').addEventListener('click', generate);
+
+  chips('styles', STYLES, 'style');
+  chips('ratios', RATIOS, 'ratio');
+  chips('models', MODELS, 'model', true);
+  chips('resos',  RESOS,  'reso');
+  chips('counts', COUNTS, 'count');
+  updateCost(); updateSpent(); updateKeyUi(); renderGallery();
+})();
+</script>
+</body>
+</html>
