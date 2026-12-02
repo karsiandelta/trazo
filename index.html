@@ -99,7 +99,11 @@
     </div>
     <p class="hint">Se guarda solo en este navegador. La consigues en
       <a href="https://fal.ai/dashboard/keys" target="_blank" rel="noopener">fal.ai → Keys</a>,
-      después de cargar saldo en tu cuenta.</p>
+      después de cargar saldo en tu cuenta. El modelo <b>Gratis</b> no la necesita.</p>
+    <div class="label" style="margin-top:14px">Clave de AI Horde (opcional, para el modo gratis)</div>
+    <input type="password" id="hordeKey" placeholder="Sin clave funciona igual, con menos prioridad" autocomplete="off" spellcheck="false">
+    <p class="hint">Registrarte gratis en <a href="https://aihorde.net/register" target="_blank" rel="noopener">aihorde.net</a>
+      te da una clave con algo más de prioridad en la cola. Se guarda al escribirla.</p>
   </details>
 
   <section>
@@ -168,8 +172,19 @@
   var MODELS = [
     {id:'fal-ai/nano-banana-pro', name:'Nano Banana Pro', tag:'Máxima calidad · 0,15 $', price:0.15},
     {id:'fal-ai/nano-banana-2',   name:'Nano Banana 2',   tag:'Alta calidad, más rápido · 0,08 $', price:0.08},
-    {id:'fal-ai/flux-2-pro',      name:'FLUX.2 Pro',      tag:'Calidad media-alta · 0,03 $', price:0.03, flux:true}
+    {id:'fal-ai/flux-2-pro',      name:'FLUX.2 Pro',      tag:'Calidad media-alta · 0,03 $', price:0.03, flux:true},
+    {id:'horde',                  name:'Gratis',          tag:'Sin saldo · lento y calidad básica', price:0, free:true}
   ];
+  // Modo gratis: AI Horde, red de voluntarios. Sin clave, con cola y tamaño pequeño.
+  var HORDE = 'https://aihorde.net/api/v2';
+  var HORDE_SIZES = {'auto':[576,576], '1:1':[576,576], '9:16':[384,704], '4:5':[512,640], '16:9':[704,384], '4:3':[640,512]};
+  var HORDE_NEG = 'lowres, bad anatomy, bad hands, extra fingers, deformed, blurry, watermark, text, signature';
+  var HORDE_PREFS = {
+    anime:['anything','meina','counterfeit','cetus','orangemix','hassaku'],
+    cartoon:['toonyou','pixar','disney','dreamshaper'],
+    comic:['comic','toonyou','dreamshaper'],
+    other:['dreamshaper','deliberate','anything']
+  };
   var FLUX_SIZES = {
     '1:1':'square_hd', '9:16':'portrait_16_9', '16:9':'landscape_16_9', '4:3':'landscape_4_3',
     '4:5':{width:896,height:1120}
@@ -232,6 +247,7 @@
   var photoBlob = null, photoUrl = null;
   function unitPrice(){
     var m=currentModel();
+    if(m.free) return 0;
     if(m.flux) return photoBlob ? 0.045 : m.price; // con foto, FLUX cobra también por la imagen de entrada
     return m.price * (state.reso==='4K'?2:1);
   }
@@ -295,7 +311,7 @@
     return p + '.';
   }
   function updateCost(){
-    $('resoGroup').hidden = !!currentModel().flux;
+    $('resoGroup').hidden = !!(currentModel().flux || currentModel().free);
     $('cost').textContent = money(unitPrice()*state.count);
   }
   function updateSpent(){ $('spent').textContent = money(spent); }
@@ -303,7 +319,16 @@
     var d=$('keyDot');
     d.textContent = apiKey ? 'guardada' : 'sin clave';
     d.className = 'dot '+(apiKey?'on':'off');
-    if(!apiKey) $('keyBox').open = true;
+    if(!apiKey && !currentModel().free) $('keyBox').open = true;
+  }
+  function saveGallery(){
+    // Las imágenes del modo gratis se guardan incrustadas: se conservan solo las 12 últimas
+    var n = 0;
+    gallery = gallery.filter(function(it){
+      if(String(it.url).indexOf('data:')!==0) return true;
+      n++; return n<=12;
+    });
+    store.set('trazo_gallery', gallery);
   }
   function setStatus(msg, cls){ var s=$('status'); s.textContent=msg||''; s.className=cls||''; }
 
@@ -313,6 +338,7 @@
   }
 
   function errText(status, body){
+    if(body && typeof body.message==='string' && body.message) return 'El servicio respondió: '+body.message;
     if(status===401) return 'La clave no es válida. Revísala en el panel de arriba.';
     if(status===403) return 'Acceso denegado: comprueba que tu cuenta tiene saldo y la clave tiene permisos.';
     if(status===429) return 'Demasiadas peticiones seguidas. Espera un momento y prueba otra vez.';
@@ -330,8 +356,82 @@
   }
   function wait(ms){ return new Promise(function(res){ setTimeout(res,ms); }); }
 
+  async function hordeModels(){
+    // Elige entre los modelos que estén activos ahora mismo los que mejor encajan con el estilo
+    try{
+      var list = await call(HORDE+'/status/models?type=image', {headers:{'Client-Agent':'trazo:1.0:karsiandelta'}});
+      var key = /^(anime|cine|chibi|manga)$/.test(state.style) ? 'anime'
+              : /^(cartoon|3d)$/.test(state.style) ? 'cartoon'
+              : state.style==='comic' ? 'comic' : 'other';
+      var prefs = HORDE_PREFS[key].concat(HORDE_PREFS.other);
+      var ok = (list||[]).filter(function(m){
+        var n = String(m.name||'').toLowerCase();
+        return m.count>0 && !/xl|pony|flux|inpaint|cascade|sd3|illustrious|turbo|video/.test(n);
+      });
+      for(var i=0;i<prefs.length;i++){
+        var hit = ok.filter(function(m){ return String(m.name).toLowerCase().indexOf(prefs[i])>=0; })
+                    .sort(function(a,b){ return b.count-a.count; });
+        if(hit.length) return hit.slice(0,3).map(function(m){ return m.name; });
+      }
+    }catch(e){}
+    return null;
+  }
+
+  async function generateFree(text){
+    if(photoBlob){ setStatus('El modo foto necesita uno de los modelos de pago. Quita la foto o cambia de modelo.','err'); return; }
+    if(text.length<3){ setStatus('Escribe qué quieres dibujar.','err'); return; }
+    var model = currentModel();
+    var hk = store.get('trazo_horde_key','') || '0000000000';
+    var headers = {'apikey':hk, 'Client-Agent':'trazo:1.0:karsiandelta', 'Content-Type':'application/json'};
+    var size = HORDE_SIZES[state.ratio] || HORDE_SIZES['1:1'];
+    var btn=$('go'); btn.disabled=true; btn.textContent='Generando…';
+    setStatus('Buscando un servidor libre…');
+    try{
+      var body = {
+        prompt: buildPrompt(text) + ' ### ' + HORDE_NEG,
+        params: {sampler_name:'k_euler_a', cfg_scale:7, steps:25, karras:true,
+                 width:size[0], height:size[1], n:Math.min(state.count,2)},
+        nsfw:false, censor_nsfw:true, r2:false, shared:false, slow_workers:true
+      };
+      var names = await hordeModels();
+      if(names) body.models = names;
+      var job = await call(HORDE+'/generate/async', {method:'POST', headers:headers, body:JSON.stringify(body)});
+      if(!job || !job.id) throw new Error('Respuesta inesperada del servicio gratuito.');
+      var t0 = Date.now(), done = false;
+      while(Date.now()-t0 < 8*60*1000){
+        await wait(3500);
+        var st = await call(HORDE+'/generate/check/'+job.id, {headers:headers});
+        if(st.faulted) throw new Error('El servidor gratuito falló. Prueba otra vez.');
+        if(st.is_possible===false) throw new Error('Ahora mismo no hay servidores gratuitos disponibles. Prueba más tarde.');
+        if(st.done){ done = true; break; }
+        var pos = st.queue_position ? ' · puesto '+st.queue_position+' en la cola' : '';
+        var eta = st.wait_time ? ' · faltan ~'+st.wait_time+' s' : '';
+        setStatus('En cola gratuita'+pos+eta);
+      }
+      if(!done) throw new Error('La cola gratuita va muy lenta ahora. Prueba más tarde o usa un modelo de pago.');
+      var out = await call(HORDE+'/generate/status/'+job.id, {headers:headers});
+      var gens = ((out && out.generations) || []).filter(function(g){ return g.img && !g.censored; });
+      if(!gens.length) throw new Error('El filtro del servicio gratuito bloqueó el resultado. Cambia la descripción.');
+      var styleName = (STYLES.filter(function(s){return s.id===state.style;})[0]||{}).name||'';
+      var items = gens.map(function(g, n){
+        var u = /^https?:/.test(g.img) ? g.img : 'data:image/webp;base64,'+g.img;
+        return {url:u, prompt:text, reuse:text, style:styleName, model:model.name, ts:Date.now()+n};
+      });
+      showResult(items);
+      gallery = items.concat(gallery).slice(0,60); saveGallery(); renderGallery();
+      setStatus('Listo.','ok');
+    }catch(e){
+      var m = (e && e.message) || String(e);
+      if(/Failed to fetch|NetworkError|Load failed/i.test(m)) m='No se pudo conectar con el servicio gratuito. Comprueba tu conexión.';
+      setStatus(m,'err');
+    }finally{
+      btn.disabled=false; btn.textContent='Generar';
+    }
+  }
+
   async function generate(){
     var text = $('prompt').value.trim();
+    if(currentModel().free){ return generateFree(text); }
     if(!apiKey){ setStatus('Primero guarda tu clave de fal.ai.','err'); $('keyBox').open=true; return; }
     var hasPhoto = !!photoBlob;
     if(!hasPhoto && text.length<3){ setStatus('Escribe qué quieres dibujar o elige una foto.','err'); return; }
@@ -396,7 +496,7 @@
         return {url:im.url, prompt:label, reuse:text, style:styleName, model:model.name, ts:Date.now()+n};
       });
       showResult(items);
-      gallery = items.concat(gallery).slice(0,60); store.set('trazo_gallery',gallery); renderGallery();
+      gallery = items.concat(gallery).slice(0,60); saveGallery(); renderGallery();
       setStatus('Listo.','ok');
     }catch(e){
       var m = (e && e.message) || String(e);
@@ -412,6 +512,16 @@
     try{
       var r = await fetch(item.url); if(!r.ok) throw new Error();
       var blob = await r.blob();
+      if(blob.type!=='image/png'){
+        // Las imágenes gratuitas llegan en WebP: se pasan a PNG para guardarlas
+        try{
+          var bmp = await createImageBitmap(blob), cv = document.createElement('canvas');
+          cv.width = bmp.width; cv.height = bmp.height;
+          cv.getContext('2d').drawImage(bmp,0,0);
+          var png = await new Promise(function(res){ cv.toBlob(res,'image/png'); });
+          if(png) blob = png;
+        }catch(e2){}
+      }
       if(window.TrazoNative && window.TrazoNative.saveImage){
         // Dentro de la app Android: guardar directamente en la galería
         var data = await new Promise(function(res, rej){
@@ -474,7 +584,7 @@
   });
   $('clearGallery').addEventListener('click', function(){
     if(confirm('¿Vaciar la galería? Las imágenes no descargadas se perderán.')){
-      gallery=[]; store.set('trazo_gallery',gallery); renderGallery();
+      gallery=[]; saveGallery(); renderGallery();
     }
   });
   $('spent').addEventListener('dblclick', function(){
@@ -489,6 +599,11 @@
   });
   $('photoDel').addEventListener('click', function(){ setPhoto(null); });
   if(state.ratio==='auto') state.ratio='1:1';
+  $('hordeKey').value = store.get('trazo_horde_key','');
+  $('hordeKey').addEventListener('change', function(){
+    var v = this.value.trim();
+    if(v) store.set('trazo_horde_key', v); else store.del('trazo_horde_key');
+  });
 
   chips('styles', STYLES, 'style');
   chips('ratios', RATIOS, 'ratio');
