@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Una T de trazo grueso con un punto, como en el título de la web -->
+    <path
+        android:fillColor="#FF6B4A"
+        android:pathData="M36,34h36a5,5 0,0 1,0 10h-13v29a5,5 0,0 1,-10 0v-29h-13a5,5 0,0 1,0 -10z" />
+    <path
+        android:fillColor="#FFD166"
+        android:pathData="M72,73m-5,0a5,5 0,1 1,10 0a5,5 0,1 1,-10 0" />
+</vector>

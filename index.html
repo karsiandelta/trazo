@@ -412,6 +412,16 @@
     try{
       var r = await fetch(item.url); if(!r.ok) throw new Error();
       var blob = await r.blob();
+      if(window.TrazoNative && window.TrazoNative.saveImage){
+        // Dentro de la app Android: guardar directamente en la galería
+        var data = await new Promise(function(res, rej){
+          var fr = new FileReader();
+          fr.onload = function(){ res(String(fr.result).split(',')[1] || ''); };
+          fr.onerror = rej; fr.readAsDataURL(blob);
+        });
+        if(!window.TrazoNative.saveImage(data, name)) throw new Error();
+        return;
+      }
       var a = document.createElement('a');
       a.href = URL.createObjectURL(blob); a.download = name;
       document.body.appendChild(a); a.click(); a.remove();

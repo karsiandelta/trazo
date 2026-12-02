@@ -1,0 +1,53 @@
+name: Compilar APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'android/**'
+      - '.github/workflows/apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Copiar la web dentro de la app
+        run: |
+          mkdir -p android/app/src/main/assets
+          cp index.html android/app/src/main/assets/index.html
+
+      - name: Compilar
+        run: gradle -p android assembleDebug --no-daemon -PvCode=${{ github.run_number }}
+
+      - name: Preparar el APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk Trazo.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Trazo-apk
+          path: Trazo.apk
+
+      - name: Publicar para descarga
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete apk --yes --cleanup-tag || true
+          gh release create apk Trazo.apk \
+            --title "Trazo (versión 1.${{ github.run_number }})" \
+            --notes "APK de Trazo compilado automáticamente."
